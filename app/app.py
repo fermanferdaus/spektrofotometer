@@ -1,13 +1,13 @@
 import os
 import shutil
 import time
-import subprocess
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.responses import Response
 import uvicorn
+import urllib.parse
 
 import config
 import state
@@ -54,21 +54,17 @@ def experiment_status():
     for i, exp in enumerate(state.experiment_state["experiments"]):
         group_name, trial_num = state.get_experiment_group_info(i)
         spectrum = state.build_spectrum(exp)
-
-        duration = 0
-        if exp.get("end_time") and exp.get("start_time"):
-            duration = exp["end_time"] - exp["start_time"]
+        condensed = state.condense_spectrum(spectrum, n=10)
 
         exps.append({
             "index": i,
             "label": state.get_experiment_label(i),
             "group": group_name,
             "trial": trial_num,
-            "sample_count": len(spectrum),
-            "samples": spectrum,
-            "has_video": exp.get("video_path") is not None,
-            "duration": round(duration, 1),
-            "updated_at": exp.get("end_time") or 0,
+            "sample_count": len(condensed),
+            "samples": condensed,
+            "has_image": exp.get("image_path") is not None,
+            "updated_at": exp.get("captured_at") or 0,
         })
 
     current_idx = state.experiment_state["current"]
@@ -88,7 +84,7 @@ def experiment_status():
     total_done = sum(1 for exp in state.experiment_state["experiments"] if exp["frame_count"] > 0)
 
     return {
-        "recording": state.experiment_state["recording"],
+        "recording": False,
         "current": state.experiment_state["current"],
         "max": config.MAX_EXPERIMENTS,
         "total_done": total_done,
@@ -98,11 +94,9 @@ def experiment_status():
     }
 
 
-@app.post("/api/experiment/start")
-def experiment_start():
-    if state.experiment_state["recording"]:
-        return {"success": False, "message": "Sudah sedang merekam."}
-
+@app.post("/api/experiment/capture")
+def experiment_capture():
+    """Mengambil satu gambar untuk percobaan saat ini."""
     idx = state.experiment_state["current"]
     if idx == -1:
         # Cari index pertama yang kosong/belum selesai
@@ -124,80 +118,54 @@ def experiment_start():
         state.experiment_state["experiments"].append({
             "spectrum_accum": None,
             "frame_count": 0,
-            "video_path": None,
+            "image_path": None,
             "label": label,
-            "start_time": time.time(),
-            "end_time": None,
+            "captured_at": None,
         })
     else:
         # Jika mengulang yang sudah ada, bersihkan datanya terlebih dahulu
         exp = state.experiment_state["experiments"][idx]
-        vp = exp.get("video_path")
-        if vp and os.path.exists(vp):
+        ip = exp.get("image_path")
+        if ip and os.path.exists(ip):
             try:
-                os.remove(vp)
+                os.remove(ip)
             except OSError:
                 pass
         exp["spectrum_accum"] = None
         exp["frame_count"] = 0
-        exp["video_path"] = None
-        exp["start_time"] = time.time()
-        exp["end_time"] = None
+        exp["image_path"] = None
+        exp["captured_at"] = None
 
-    video_path = os.path.join(config.VIDEO_DIR, f"percobaan_{idx + 1}_raw.avi")
-    camera.start_recording(video_path)
-    state.experiment_state["experiments"][idx]["video_path"] = video_path
+    # Ambil gambar
+    image_path = os.path.join(config.IMAGE_DIR, f"percobaan_{idx + 1}.jpg")
+    result = camera.capture_image(image_path)
 
-    return {"success": True, "message": f"{label} dimulai.", "experiment_index": idx}
+    if result is None or result is False:
+        state.experiment_state["current"] = -1
+        return {"success": False, "message": "Gagal mengambil gambar dari kamera."}
 
-
-@app.post("/api/experiment/stop")
-def experiment_stop():
-    if not state.experiment_state["recording"]:
-        return {"success": False, "message": "Tidak ada percobaan yang sedang berjalan."}
-
-    camera.stop_recording()
-
-    idx = state.experiment_state["current"]
-    label = state.get_experiment_label(idx)
-    state.experiment_state["experiments"][idx]["end_time"] = time.time()
-
-    # Konversi AVI -> MP4 (H.264) agar bisa diputar di browser
-    raw_path = state.experiment_state["experiments"][idx].get("video_path")
-    if raw_path and os.path.exists(raw_path):
-        mp4_path = raw_path.replace("_raw.avi", ".mp4")
-        try:
-            subprocess.run([
-                config.FFMPEG_PATH, "-y",
-                "-i", raw_path,
-                "-c:v", "libx264",
-                "-preset", "ultrafast",
-                "-pix_fmt", "yuv420p",
-                mp4_path,
-            ], check=True, capture_output=True)
-            state.experiment_state["experiments"][idx]["video_path"] = mp4_path
-            os.remove(raw_path)
-        except Exception as e:
-            print(f"[VIDEO] Gagal konversi ke MP4: {e}")
+    exp = state.experiment_state["experiments"][idx]
+    exp["image_path"] = image_path
+    exp["captured_at"] = time.time()
+    exp["spectrum_accum"] = result["spectrum"].copy()
+    exp["frame_count"] = 1
 
     state.experiment_state["current"] = -1
 
-    return {"success": True, "message": f"{label} selesai.", "experiment_index": idx}
+    return {"success": True, "message": f"{label} berhasil diambil.", "experiment_index": idx}
 
 
 @app.post("/api/experiment/reset")
 def experiment_reset():
-    camera.stop_recording()
-
-    # Hapus folder recordings beserta isinya
-    if os.path.exists(config.VIDEO_DIR):
+    # Hapus folder captures beserta isinya
+    if os.path.exists(config.IMAGE_DIR):
         try:
-            shutil.rmtree(config.VIDEO_DIR)
+            shutil.rmtree(config.IMAGE_DIR)
         except OSError:
             pass
-    
-    # Buat kembali folder recordings kosong
-    os.makedirs(config.VIDEO_DIR, exist_ok=True)
+
+    # Buat kembali folder captures kosong
+    os.makedirs(config.IMAGE_DIR, exist_ok=True)
 
     state.reset_experiments()
 
@@ -216,41 +184,36 @@ def experiment_calibrate_dark():
 
 @app.post("/api/experiment/redo/{index}")
 def experiment_redo(index: int):
-    if state.experiment_state["recording"]:
-        return {"success": False, "message": "Tidak bisa mengulang saat sedang merekam."}
     if index < 0 or index >= len(state.experiment_state["experiments"]):
         return {"success": False, "message": "Index tidak valid."}
 
     state.experiment_state["current"] = index
 
     exp = state.experiment_state["experiments"][index]
-    vp = exp.get("video_path")
-    if vp and os.path.exists(vp):
+    ip = exp.get("image_path")
+    if ip and os.path.exists(ip):
         try:
-            os.remove(vp)
+            os.remove(ip)
         except OSError:
             pass
     exp["spectrum_accum"] = None
     exp["frame_count"] = 0
-    exp["video_path"] = None
-    exp["start_time"] = None
-    exp["end_time"] = None
+    exp["image_path"] = None
+    exp["captured_at"] = None
 
     return {"success": True, "message": f"Siap mengulangi {state.get_experiment_label(index)}."}
 
 
 @app.post("/api/experiment/delete/{index}")
 def experiment_delete(index: int):
-    if state.experiment_state["recording"]:
-        return {"success": False, "message": "Tidak bisa menghapus saat sedang merekam."}
     if index < 0 or index >= len(state.experiment_state["experiments"]):
         return {"success": False, "message": "Index tidak valid."}
 
     exp = state.experiment_state["experiments"][index]
-    vp = exp.get("video_path")
-    if vp and os.path.exists(vp):
+    ip = exp.get("image_path")
+    if ip and os.path.exists(ip):
         try:
-            os.remove(vp)
+            os.remove(ip)
         except OSError:
             pass
 
@@ -262,23 +225,28 @@ def experiment_delete(index: int):
     else:
         exp["spectrum_accum"] = None
         exp["frame_count"] = 0
-        exp["video_path"] = None
-        exp["start_time"] = None
-        exp["end_time"] = None
+        exp["image_path"] = None
+        exp["captured_at"] = None
 
     state.experiment_state["current"] = -1
 
     return {"success": True, "message": "Percobaan berhasil dihapus."}
 
 
-@app.get("/api/experiment/video/{index}")
-def experiment_video(index: int):
+@app.get("/api/experiment/image/{index}")
+def experiment_image(index: int, download: int = 0):
     if index < 0 or index >= len(state.experiment_state["experiments"]):
         return {"success": False, "message": "Index tidak valid."}
-    vp = state.experiment_state["experiments"][index].get("video_path")
-    if vp and os.path.exists(vp):
-        return FileResponse(vp, media_type="video/mp4")
-    return {"success": False, "message": "File video tidak ditemukan."}
+    ip = state.experiment_state["experiments"][index].get("image_path")
+    if ip and os.path.exists(ip):
+        if download == 1:
+            label = state.get_experiment_label(index)
+            # Bersihkan nama file dari karakter khusus
+            filename = label.replace(" ", "_").replace("(", "").replace(")", "").replace("—", "-")
+            filename = f"{filename}.jpg"
+            return FileResponse(ip, media_type="image/jpeg", filename=filename)
+        return FileResponse(ip, media_type="image/jpeg")
+    return {"success": False, "message": "File gambar tidak ditemukan."}
 
 
 @app.get("/api/experiment/excel/{index}")
@@ -292,20 +260,33 @@ def experiment_excel(index: int):
     if not spectrum:
         return {"success": False, "message": "Belum ada data spektrum."}
 
+    # Ambil 10 titik data representatif untuk export
+    condensed = state.condense_spectrum(spectrum, n=10)
+
     label = state.get_experiment_label(index)
-    duration = 0
-    if exp.get("end_time") and exp.get("start_time"):
-        duration = exp["end_time"] - exp["start_time"]
 
-    buf = exporter.export_experiment_excel(label, duration, spectrum)
+    buf = exporter.export_experiment_excel(label, condensed)
 
-    safe_name = label.replace(" ", "_").replace("\u2014", "-").replace("(", "").replace(")", "")
-    filename = f"{safe_name}.xlsx"
+    translation_table = str.maketrans({
+        "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
+        "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
+        "—": "-", "–": "-"
+    })
+    fallback_label = label.translate(translation_table)
+    fallback_label = fallback_label.encode("ascii", "ignore").decode("ascii")
+    fallback_name = fallback_label.replace(" ", "_").replace("(", "").replace(")", "")
+    if not fallback_name or fallback_name == ".xlsx":
+        fallback_name = f"percobaan_{index + 1}"
+    fallback_filename = f"{fallback_name}.xlsx"
+
+    utf8_name = label.replace(" ", "_").replace("(", "").replace(")", "")
+    utf8_filename = f"{utf8_name}.xlsx"
+    encoded_filename = urllib.parse.quote(utf8_filename)
 
     return Response(
         content=buf.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f"attachment; filename=\"{fallback_filename}\"; filename*=utf-8''{encoded_filename}"},
     )
 
 
@@ -319,17 +300,25 @@ def experiment_transmittance():
 
 @app.get("/api/experiment/transmittance/excel")
 def experiment_transmittance_excel():
-    """Export hasil transmitansi dan absorbansi ke Excel."""
+    """Export hasil transmitansi ke Excel."""
     result = state.compute_transmittance()
     if result is None:
         return {"success": False, "message": "Belum semua 9 percobaan selesai."}
 
-    buf = exporter.export_transmittance_excel(result)
+    # Kondensasi semua data ke 10 titik representatif
+    condensed_result = {
+        "avg_blank": state.condense_spectrum(result["avg_blank"], n=10),
+        "avg_reference": state.condense_spectrum(result["avg_reference"], n=10),
+        "avg_sample": state.condense_spectrum(result["avg_sample"], n=10),
+        "transmittance": state.condense_spectrum(result["transmittance"], n=10),
+    }
+
+    buf = exporter.export_transmittance_excel(condensed_result)
 
     return Response(
         content=buf.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": 'attachment; filename="Hasil_Transmitansi_Absorbansi.xlsx"'},
+        headers={"Content-Disposition": 'attachment; filename="Hasil_Transmitansi.xlsx"'},
     )
 
 

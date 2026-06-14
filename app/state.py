@@ -50,6 +50,17 @@ def build_spectrum(exp):
     return spectrum
 
 
+def condense_spectrum(spectrum, n=10):
+    """Ambil n titik data representatif yang tersebar merata di rentang panjang gelombang."""
+    if not spectrum or len(spectrum) <= n:
+        return spectrum
+
+    total = len(spectrum)
+    indices = [round(i * (total - 1) / (n - 1)) for i in range(n)]
+
+    return [spectrum[i] for i in indices]
+
+
 def compute_transmittance():
     """Hitung transmitansi dan absorbansi dari seluruh percobaan (9 percobaan)."""
     if len(experiment_state["experiments"]) < config.MAX_EXPERIMENTS:
@@ -88,14 +99,13 @@ def compute_transmittance():
     avg_ref = avg_spectra(group_spectra.get("Aquabidest (I\u2080)", []))
     avg_sample = avg_spectra(group_spectra.get("Larutan Pewarna Makanan (I)", []))
 
-    # Hitung Transmitansi & Absorbansi per panjang gelombang
+    # Hitung Transmitansi per panjang gelombang
     if avg_blank:
         length = min(len(avg_ref), len(avg_sample), len(avg_blank))
     else:
         length = min(len(avg_ref), len(avg_sample))
 
     transmittance = []
-    absorbance = []
 
     for j in range(length):
         wl = avg_ref[j]["wl"]
@@ -104,20 +114,16 @@ def compute_transmittance():
 
         if i0 > 0.001:
             t = (i_s / i0) * 100
-            a = -float(np.log10(max(i_s / i0, 1e-10)))
         else:
             t = 0.0
-            a = 0.0
 
         transmittance.append({"wl": wl, "T": round(t, 2)})
-        absorbance.append({"wl": wl, "A": round(a, 4)})
 
     return {
         "avg_blank": avg_blank,
         "avg_reference": avg_ref,
         "avg_sample": avg_sample,
         "transmittance": transmittance,
-        "absorbance": absorbance,
     }
 
 

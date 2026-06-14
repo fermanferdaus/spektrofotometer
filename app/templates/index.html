@@ -1,197 +1,380 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Real-time optical spectrophotometer dashboard.">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Real-time optical spectrophotometer dashboard."
+    />
     <title>Spektrofotometer — Real-time Optical Analysis</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/style.css?v=2">
-</head>
-<body>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/css/style.css?v=2" />
+  </head>
+  <body>
     <div id="app">
-        <!-- Navbar -->
-        <nav id="navbar">
-            <div class="nav-left">
-                <svg class="nav-logo" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-                <span class="nav-title">Spektrofotometer</span>
+      <!-- Navbar -->
+      <nav id="navbar">
+        <div class="nav-left">
+          <svg
+            class="nav-logo"
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+          </svg>
+          <span class="nav-title">Spektrofotometer</span>
+        </div>
+        <div class="nav-right">
+          <div id="connection-badge" class="badge badge--ok">
+            <span class="badge-dot"></span>
+            <span>Live</span>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Top Section: Camera + Readings -->
+      <section id="top-section">
+        <!-- Camera -->
+        <div id="camera-panel">
+          <div class="panel-header">
+            <h1>Sensor Feed</h1>
+            <span class="chip">MJPEG</span>
+          </div>
+          <div id="camera-viewport">
+            <img id="video-stream" src="/video_feed" alt="Camera stream" />
+            <div id="reticle" class="hidden">
+              <span class="reticle-corner rc-tl"></span>
+              <span class="reticle-corner rc-tr"></span>
+              <span class="reticle-corner rc-bl"></span>
+              <span class="reticle-corner rc-br"></span>
             </div>
-            <div class="nav-right">
-                <div id="connection-badge" class="badge badge--ok">
-                    <span class="badge-dot"></span>
-                    <span>Live</span>
-                </div>
-            </div>
-        </nav>
+          </div>
 
-        <!-- Top Section: Camera + Readings -->
-        <section id="top-section">
-            <!-- Camera -->
-            <div id="camera-panel">
-                <div class="panel-header">
-                    <h1>Sensor Feed</h1>
-                    <span class="chip">MJPEG</span>
-                </div>
-                <div id="camera-viewport">
-                    <img id="video-stream" src="/video_feed" alt="Camera stream">
-                    <div id="reticle" class="hidden">
-                        <span class="reticle-corner rc-tl"></span>
-                        <span class="reticle-corner rc-tr"></span>
-                        <span class="reticle-corner rc-bl"></span>
-                        <span class="reticle-corner rc-br"></span>
-                    </div>
-                    <div id="rec-indicator" class="hidden">
-                        <span class="rec-dot"></span> REC
-                    </div>
-                </div>
-
-                <!-- Experiment Controls -->
-                <div id="experiment-controls">
-                    <div class="panel-header">
-                        <h2 id="exp-label">Kontrol Percobaan</h2>
-                        <span id="exp-counter" class="chip chip--dim">0 / 9</span>
-                    </div>
-                    <div id="control-buttons">
-                        <button id="btn-start" class="btn btn--primary">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                            Mulai Percobaan
-                        </button>
-                        <button id="btn-stop" class="btn btn--danger hidden">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-                            Stop
-                        </button>
-                        <button id="btn-calibrate" class="btn btn--ghost">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/><circle cx="12" cy="12" r="4"/></svg>
-                            Kalibrasi Gelap
-                        </button>
-                        <button id="btn-reset" class="btn btn--ghost">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                            Reset Semua
-                        </button>
-                    </div>
-                    <p id="experiment-hint" class="hint">Tekan "Mulai" untuk memulai percobaan pertama.</p>
-                </div>
-            </div>
-
-            <!-- Readings Sidebar -->
-            <aside id="readings-panel">
-                <article class="card" id="card-lux">
-                    <div class="reading-header">
-                        <svg class="reading-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v1m0 16v1m8.66-13.66l-.71.71M4.05 19.95l-.71.71M21 12h-1M4 12H3m16.66 7.66l-.71-.71M4.05 4.05l-.71-.71"/><circle cx="12" cy="12" r="4"/></svg>
-                        <h2>Intensitas Cahaya</h2>
-                    </div>
-                    <div class="reading-body">
-                        <span id="lux-value" class="big-number">0</span>
-                        <span class="big-unit">Lux</span>
-                    </div>
-                    <div class="bar-track"><div id="lux-bar" class="bar-fill bar-fill--lux"></div></div>
-                </article>
-
-                <article class="card" id="card-wave">
-                    <div class="reading-header">
-                        <svg class="reading-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12c1.5-3 3-4.5 4.5-4.5S9 10.5 10 12s2.5 4.5 4 4.5S17 13.5 18.5 12 21 7.5 22 12"/></svg>
-                        <h2>Panjang Gelombang</h2>
-                    </div>
-                    <div class="reading-body">
-                        <span id="wave-value" class="big-number">0</span>
-                        <span class="big-unit">nm</span>
-                    </div>
-                    <div id="spectrum-strip"><div id="spectrum-needle"></div></div>
-                    <p id="color-name" class="reading-footnote">Spektrum: menunggu data…</p>
-                </article>
-
-                <article class="card card--compact" id="card-swatch">
-                    <div class="reading-header">
-                        <svg class="reading-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="4"/></svg>
-                        <h2>Warna Dominan</h2>
-                    </div>
-                    <div id="swatch-row">
-                        <div id="swatch-box"></div>
-                        <div id="swatch-info">
-                            <span id="swatch-hex">#000000</span>
-                            <span id="swatch-label">—</span>
-                        </div>
-                    </div>
-                </article>
-            </aside>
-        </section>
-
-        <!-- Bottom Section: Experiment History -->
-        <section id="history-section" class="hidden">
+          <!-- Experiment Controls -->
+          <div id="experiment-controls">
             <div class="panel-header">
-                <h2>Riwayat Percobaan</h2>
-                <span id="history-count" class="chip chip--dim">0 selesai</span>
+              <h2 id="exp-label">Kontrol Percobaan</h2>
+              <span id="exp-counter" class="chip chip--dim">0 / 9</span>
             </div>
-            <div id="history-list"></div>
-        </section>
-
-        <!-- Transmittance Section (appears after all 9 experiments) -->
-        <section id="transmittance-section" class="hidden">
-            <div class="panel-header">
-                <h2>Hasil Analisis Transmitansi</h2>
-                <a id="btn-export-trans" href="/api/experiment/transmittance/excel" class="btn btn--primary" style="padding:7px 16px;font-size:.78rem;text-decoration:none">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                    Export Excel
-                </a>
+            <div id="control-buttons">
+              <button id="btn-capture" class="btn btn--primary">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                >
+                  <path
+                    d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+                  />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+                Ambil Gambar
+              </button>
+              <button id="btn-calibrate" class="btn btn--ghost">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                >
+                  <path
+                    d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
+                  />
+                  <circle cx="12" cy="12" r="4" />
+                </svg>
+                Kalibrasi Gelap
+              </button>
+              <button id="btn-reset" class="btn btn--ghost">
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                >
+                  <polyline points="1 4 1 10 7 10" />
+                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                </svg>
+                Reset Semua
+              </button>
             </div>
+            <p id="experiment-hint" class="hint">
+              Tekan tombol di atas untuk mengambil gambar percobaan pertama.
+            </p>
+          </div>
+        </div>
 
-            <!-- Rumus -->
-            <article class="card" id="card-formula">
-                <div class="reading-header">
-                    <svg class="reading-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                    <h2>Cara Perhitungan</h2>
-                </div>
-                <div class="formula-grid">
-                    <div class="formula-item">
-                        <div class="formula-label">Transmitansi</div>
-                        <div class="formula-eq">T(λ) = I(λ) / I₀(λ) × 100%</div>
-                        <div class="formula-desc">I = intensitas cahaya melewati larutan sampel<br>I₀ = intensitas cahaya melewati aquabidest (referensi)</div>
-                    </div>
-                    <div class="formula-item">
-                        <div class="formula-label">Langkah Analisis</div>
-                        <div class="formula-desc">
-                            1. Ukur spektrum <strong>Kuvet Kosong</strong> (3× ulangan) → koreksi baseline<br>
-                            2. Ukur spektrum <strong>Aquabidest</strong> (3× ulangan) → I₀ (referensi)<br>
-                            3. Ukur spektrum <strong>Larutan Sampel</strong> (3× ulangan) → I (sampel)<br>
-                            4. Hitung rata-rata setiap grup, lalu hitung T per panjang gelombang
-                        </div>
-                    </div>
-                </div>
-            </article>
+        <!-- Readings Sidebar -->
+        <aside id="readings-panel">
+          <article class="card" id="card-lux">
+            <div class="reading-header">
+              <svg
+                class="reading-icon"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              >
+                <path
+                  d="M12 3v1m0 16v1m8.66-13.66l-.71.71M4.05 19.95l-.71.71M21 12h-1M4 12H3m16.66 7.66l-.71-.71M4.05 4.05l-.71-.71"
+                />
+                <circle cx="12" cy="12" r="4" />
+              </svg>
+              <h2>Intensitas Cahaya</h2>
+            </div>
+            <div class="reading-body">
+              <span id="lux-value" class="big-number">0</span>
+              <span class="big-unit">Lux</span>
+            </div>
+            <div class="bar-track">
+              <div id="lux-bar" class="bar-fill bar-fill--lux"></div>
+            </div>
+          </article>
 
-            <!-- Grafik Transmitansi -->
-            <article class="card">
-                <div class="reading-header">
-                    <svg class="reading-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                    <h2>Grafik Transmitansi (%T) vs Panjang Gelombang</h2>
-                </div>
-                <div class="history-chart" style="min-height:240px">
-                    <canvas id="chart-transmittance"></canvas>
-                </div>
-                <div class="history-stats" id="stats-transmittance"></div>
-            </article>
+          <article class="card" id="card-wave">
+            <div class="reading-header">
+              <svg
+                class="reading-icon"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              >
+                <path
+                  d="M2 12c1.5-3 3-4.5 4.5-4.5S9 10.5 10 12s2.5 4.5 4 4.5S17 13.5 18.5 12 21 7.5 22 12"
+                />
+              </svg>
+              <h2>Panjang Gelombang</h2>
+            </div>
+            <div class="reading-body">
+              <span id="wave-value" class="big-number">0</span>
+              <span class="big-unit">nm</span>
+            </div>
+            <div id="spectrum-strip"><div id="spectrum-needle"></div></div>
+            <p id="color-name" class="reading-footnote">
+              Spektrum: menunggu data…
+            </p>
+          </article>
 
-        </section>
+          <article class="card card--compact" id="card-swatch">
+            <div class="reading-header">
+              <svg
+                class="reading-icon"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="4" />
+              </svg>
+              <h2>Warna Dominan</h2>
+            </div>
+            <div id="swatch-row">
+              <div id="swatch-box"></div>
+              <div id="swatch-info">
+                <span id="swatch-hex">#000000</span>
+                <span id="swatch-label">—</span>
+              </div>
+            </div>
+          </article>
+        </aside>
+      </section>
+
+      <!-- Bottom Section: Experiment History -->
+      <section id="history-section" class="hidden">
+        <div class="panel-header">
+          <h2>Riwayat Percobaan</h2>
+          <span id="history-count" class="chip chip--dim">0 selesai</span>
+        </div>
+        <div id="history-list"></div>
+      </section>
+
+      <!-- Transmittance Section (appears after all 9 experiments) -->
+      <section id="transmittance-section" class="hidden">
+        <div class="panel-header">
+          <h2>Hasil Analisis Transmitansi</h2>
+          <a
+            id="btn-export-trans"
+            href="/api/experiment/transmittance/excel"
+            class="btn btn--primary"
+            style="padding: 7px 16px; font-size: 0.78rem; text-decoration: none"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path
+                d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+              />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="16" y1="13" x2="8" y2="13" />
+              <line x1="16" y1="17" x2="8" y2="17" />
+            </svg>
+            Export Excel
+          </a>
+        </div>
+
+        <!-- Rumus -->
+        <article class="card" id="card-formula">
+          <div class="reading-header">
+            <svg
+              class="reading-icon"
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path
+                d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"
+              />
+            </svg>
+            <h2>Cara Perhitungan</h2>
+          </div>
+          <div class="formula-grid">
+            <div class="formula-item">
+              <div class="formula-label">Transmitansi</div>
+              <div class="formula-eq">T(λ) = I(λ) / I₀(λ) × 100%</div>
+              <div class="formula-desc">
+                I = intensitas cahaya melewati larutan sampel<br />I₀ =
+                intensitas cahaya melewati aquabidest (referensi)
+              </div>
+            </div>
+            <div class="formula-item">
+              <div class="formula-label">Langkah Analisis</div>
+              <div class="formula-desc">
+                1. Ukur spektrum <strong>Kuvet Kosong</strong> (3× ulangan) →
+                koreksi baseline<br />
+                2. Ukur spektrum <strong>Aquabidest</strong> (3× ulangan) → I₀
+                (referensi)<br />
+                3. Ukur spektrum <strong>Larutan Sampel</strong> (3× ulangan) →
+                I (sampel)<br />
+                4. Hitung rata-rata setiap grup, lalu hitung T per panjang
+                gelombang
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Grafik Transmitansi -->
+        <article class="card">
+          <div class="reading-header">
+            <svg
+              class="reading-icon"
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+            <h2>Grafik Transmitansi (%T) vs Panjang Gelombang</h2>
+          </div>
+          <div class="history-chart" style="min-height: 240px">
+            <canvas id="chart-transmittance"></canvas>
+          </div>
+          <div class="history-stats" id="stats-transmittance"></div>
+        </article>
+      </section>
     </div>
 
     <!-- Custom Modal Container -->
     <div id="custom-modal" class="modal-backdrop hidden">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3 id="modal-title">Konfirmasi</h3>
-                <button id="modal-close" class="modal-close-btn">&times;</button>
-            </div>
-            <div class="modal-body">
-                <p id="modal-message">Apakah Anda yakin?</p>
-            </div>
-            <div class="modal-footer">
-                <button id="modal-btn-cancel" class="btn btn--ghost">Batal</button>
-                <button id="modal-btn-ok" class="btn btn--primary">OK</button>
-            </div>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 id="modal-title">Konfirmasi</h3>
+          <button id="modal-close" class="modal-close-btn">&times;</button>
         </div>
+        <div class="modal-body">
+          <p id="modal-message">Apakah Anda yakin?</p>
+        </div>
+        <div class="modal-footer">
+          <button id="modal-btn-cancel" class="btn btn--ghost">Batal</button>
+          <button id="modal-btn-ok" class="btn btn--primary">OK</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Image Lightbox -->
+    <div id="lightbox" class="lightbox hidden">
+      <button id="lightbox-close" class="lightbox-close">&times;</button>
+      <div class="lightbox-content">
+        <img id="lightbox-img" src="" alt="Preview gambar percobaan" />
+        <a
+          id="lightbox-download"
+          href="#"
+          class="btn btn--primary"
+          style="
+            text-decoration: none;
+            padding: 10px 20px;
+            font-weight: 600;
+            font-size: 0.85rem;
+          "
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+          >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          Download Gambar
+        </a>
+      </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
     <script src="/static/js/main.js?v=2"></script>
-</body>
+  </body>
 </html>

@@ -1,9 +1,7 @@
 import os
-import imageio_ffmpeg
 
-FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
-VIDEO_DIR = os.path.join(os.path.dirname(__file__), "recordings")
-os.makedirs(VIDEO_DIR, exist_ok=True)
+IMAGE_DIR = os.path.join(os.path.dirname(__file__), "captures")
+os.makedirs(IMAGE_DIR, exist_ok=True)
 
 # --- Konfigurasi Percobaan ---
 EXPERIMENT_GROUPS = [

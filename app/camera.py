@@ -1,11 +1,11 @@
+import os
 import cv2
-import threading
 import state
+import config
+
 
 # Inisialisasi webcam capture global
 cap = cv2.VideoCapture(1)
-video_writer = None
-video_lock = threading.Lock()
 
 
 def get_cap():
@@ -20,32 +20,33 @@ def release_camera():
         cap = None
 
 
-def start_recording(video_path):
-    """Memulai perekaman video percobaan."""
-    global video_writer
-    fourcc = cv2.VideoWriter_fourcc(*"MJPG")
-    fps = cap.get(cv2.CAP_PROP_FPS) or 20
-    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
-    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 480
+def capture_image(image_path):
+    """Mengambil satu frame dari kamera dan menyimpan sebagai gambar."""
+    if cap is None or not cap.isOpened():
+        return False
 
-    with video_lock:
-        video_writer = cv2.VideoWriter(video_path, fourcc, fps, (w, h))
-        state.experiment_state["recording"] = True
+    ok, frame = cap.read()
+    if not ok:
+        return False
 
+    roi = frame
+    if roi.size > 0:
+        hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
 
-def stop_recording():
-    """Menghentikan perekaman video percobaan."""
-    global video_writer
-    with video_lock:
-        state.experiment_state["recording"] = False
-        if video_writer is not None:
-            video_writer.release()
-            video_writer = None
+        # Hitung intensitas per kolom ROI -> spektrum
+        col_brightness = hsv[:, :, 2].mean(axis=0).astype(float)
+
+        return {
+            "frame": frame,
+            "spectrum": col_brightness.copy(),
+            "saved": cv2.imwrite(image_path, frame),
+        }
+
+    return None
 
 
 def generate_frames():
-    """Generator MJPEG frames + hitung data sensor + akumulasi spektrum per kolom."""
-    global video_writer
+    """Generator MJPEG frames + hitung data sensor real-time."""
     while True:
         if cap is None or not cap.isOpened():
             break
@@ -77,23 +78,6 @@ def generate_frames():
 
             state.sensor_data["intensity_lux"] = round(lux, 2)
             state.sensor_data["wavelength"] = round(wl, 2)
-
-        with video_lock:
-            if state.experiment_state["recording"] and video_writer is not None:
-                video_writer.write(frame)
-                idx = state.experiment_state["current"]
-                if 0 <= idx < len(state.experiment_state["experiments"]):
-                    exp = state.experiment_state["experiments"][idx]
-
-                    # Hitung intensitas per kolom ROI -> spektrum
-                    hsv_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-                    col_brightness = hsv_roi[:, :, 2].mean(axis=0).astype(float)
-
-                    if exp["spectrum_accum"] is None:
-                        exp["spectrum_accum"] = col_brightness.copy()
-                    else:
-                        exp["spectrum_accum"] += col_brightness
-                    exp["frame_count"] += 1
 
         _, buf = cv2.imencode(".jpg", frame)
         yield (b"--frame\r\n"

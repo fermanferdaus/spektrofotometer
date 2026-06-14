@@ -3,7 +3,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 
 
-def export_experiment_excel(label, duration, spectrum):
+def export_experiment_excel(label, spectrum):
     """Export data spektrum percobaan ke file Excel."""
     wb = Workbook()
     ws = wb.active
@@ -26,8 +26,8 @@ def export_experiment_excel(label, duration, spectrum):
     title_cell.value = label
     title_cell.font = Font(name="Calibri", bold=True, size=14, color="2F5496")
 
-    # Duration
-    ws["A2"] = f"Durasi: {duration:.1f} detik"
+    # Info
+    ws["A2"] = "Mode: Capture gambar tunggal"
     ws["A2"].font = Font(name="Calibri", size=10, italic=True)
 
     # Header row
@@ -61,12 +61,12 @@ def export_experiment_excel(label, duration, spectrum):
 
 
 def export_transmittance_excel(result):
-    """Export hasil analisis transmitansi dan absorbansi ke Excel."""
+    """Export hasil analisis transmitansi ke Excel."""
     wb = Workbook()
 
-    # --- Sheet 1: Transmitansi & Absorbansi ---
+    # --- Sheet 1: Transmitansi ---
     ws1 = wb.active
-    ws1.title = "Transmitansi & Absorbansi"
+    ws1.title = "Transmitansi"
 
     header_font = Font(name="Calibri", bold=True, size=11, color="FFFFFF")
     header_fill = PatternFill(start_color="2F5496", end_color="2F5496", fill_type="solid")
@@ -78,43 +78,39 @@ def export_transmittance_excel(result):
     data_font = Font(name="Calibri", size=11)
     data_align = Alignment(horizontal="center")
 
-    ws1.merge_cells("A1:E1")
-    ws1["A1"].value = "Hasil Analisis Spektrofotometer"
+    ws1.merge_cells("A1:D1")
+    ws1["A1"].value = "Hasil Analisis Transmitansi"
     ws1["A1"].font = Font(name="Calibri", bold=True, size=14, color="2F5496")
 
     ws1["A2"].value = "T(\u03bb) = I(\u03bb) / I\u2080(\u03bb) \u00d7 100%"
     ws1["A2"].font = Font(name="Calibri", size=10, italic=True)
-    ws1["A3"].value = "A(\u03bb) = -log\u2081\u2080(I / I\u2080)"
-    ws1["A3"].font = Font(name="Calibri", size=10, italic=True)
 
-    headers = ["Panjang Gelombang (nm)", "I\u2080 Aquabidest (Lux)", "I Sampel (Lux)", "Transmitansi (%T)", "Absorbansi (A)"]
+    headers = ["Panjang Gelombang (nm)", "I\u2080 Aquabidest (Lux)", "I Sampel (Lux)", "Transmitansi (%T)"]
     for col, h in enumerate(headers, 1):
-        cell = ws1.cell(row=5, column=col, value=h)
+        cell = ws1.cell(row=4, column=col, value=h)
         cell.font = header_font
         cell.fill = header_fill
         cell.alignment = header_align
         cell.border = thin_border
 
     trans = result["transmittance"]
-    abso = result["absorbance"]
     ref = result["avg_reference"]
     sample = result["avg_sample"]
 
     for i in range(len(trans)):
-        row = i + 6
+        row = i + 5
         cells = [
             ws1.cell(row=row, column=1, value=trans[i]["wl"]),
             ws1.cell(row=row, column=2, value=ref[i]["lux"] if i < len(ref) else 0),
             ws1.cell(row=row, column=3, value=sample[i]["lux"] if i < len(sample) else 0),
             ws1.cell(row=row, column=4, value=trans[i]["T"]),
-            ws1.cell(row=row, column=5, value=abso[i]["A"]),
         ]
         for c in cells:
             c.font = data_font
             c.alignment = data_align
             c.border = thin_border
 
-    for col_letter in ["A", "B", "C", "D", "E"]:
+    for col_letter in ["A", "B", "C", "D"]:
         ws1.column_dimensions[col_letter].width = 26
 
     # --- Sheet 2: Data Mentah Per Grup ---
