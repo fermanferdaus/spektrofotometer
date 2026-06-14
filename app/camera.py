@@ -54,14 +54,8 @@ def generate_frames():
         if not ok:
             continue
 
-        h, w, _ = frame.shape
-        cx, cy = w // 2, h // 2
-        half = 100
-
-        y1, y2 = max(0, cy - half), min(h, cy + half)
-        x1, x2 = max(0, cx - half), min(w, cx + half)
-
-        roi = frame[y1:y2, x1:x2]
+        # Gunakan seluruh frame sebagai ROI (tanpa fokus box/crop)
+        roi = frame
 
         if roi.size > 0:
             hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
