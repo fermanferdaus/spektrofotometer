@@ -62,8 +62,18 @@ def generate_frames():
             avg_h = float(hsv[:, :, 0].mean())
             avg_v = float(hsv[:, :, 2].mean())
 
-            lux = (avg_v / 255.0) * 1000
-            wl = 650 - (avg_h / 150.0) * 250 if avg_h <= 150 else 650.0
+            raw_lux = (avg_v / 255.0) * 1000
+            state.raw_lux = raw_lux
+
+            # Kurangi dengan offset kalibrasi gelap
+            lux = max(0.0, raw_lux - state.dark_lux_offset)
+
+            # Jika intensitas mendekati 0, set panjang gelombang ke 0 juga
+            if lux <= 0.01:
+                wl = 0.0
+                lux = 0.0
+            else:
+                wl = 650 - (avg_h / 150.0) * 250 if avg_h <= 150 else 650.0
 
             state.sensor_data["intensity_lux"] = round(lux, 2)
             state.sensor_data["wavelength"] = round(wl, 2)

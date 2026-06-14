@@ -1,4 +1,5 @@
 import os
+import shutil
 import time
 import subprocess
 from fastapi import FastAPI, Request
@@ -13,10 +14,12 @@ import state
 import camera
 import exporter
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 app = FastAPI(title="Webcam Spectrophotometer")
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
-templates = Jinja2Templates(directory="templates")
+app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
 
 @app.on_event("shutdown")
@@ -144,19 +147,29 @@ def experiment_stop():
 def experiment_reset():
     camera.stop_recording()
 
-    for exp in state.experiment_state["experiments"]:
-        vp = exp.get("video_path")
-        if vp:
-            for path in [vp, vp.replace(".mp4", "_raw.avi")]:
-                if os.path.exists(path):
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
+    # Hapus folder recordings beserta isinya
+    if os.path.exists(config.VIDEO_DIR):
+        try:
+            shutil.rmtree(config.VIDEO_DIR)
+        except OSError:
+            pass
+    
+    # Buat kembali folder recordings kosong
+    os.makedirs(config.VIDEO_DIR, exist_ok=True)
 
     state.reset_experiments()
 
     return {"success": True, "message": "Semua percobaan telah direset."}
+
+
+@app.post("/api/experiment/calibrate_dark")
+def experiment_calibrate_dark():
+    state.dark_lux_offset = state.raw_lux
+    return {
+        "success": True,
+        "message": f"Kalibrasi gelap berhasil. Offset: {round(state.dark_lux_offset, 2)} Lux.",
+        "offset": state.dark_lux_offset
+    }
 
 
 @app.get("/api/experiment/video/{index}")
@@ -165,7 +178,7 @@ def experiment_video(index: int):
         return {"success": False, "message": "Index tidak valid."}
     vp = state.experiment_state["experiments"][index].get("video_path")
     if vp and os.path.exists(vp):
-        return FileResponse(vp, media_type="video/mp4", filename=os.path.basename(vp))
+        return FileResponse(vp, media_type="video/mp4")
     return {"success": False, "message": "File video tidak ditemukan."}
 
 

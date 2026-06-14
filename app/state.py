@@ -4,6 +4,8 @@ import config
 
 # --- State Global ---
 sensor_data = {"intensity_lux": 0.0, "wavelength": 0.0}
+dark_lux_offset = 0.0
+raw_lux = 0.0
 
 experiment_state = {
     "recording": False,
@@ -114,3 +116,9 @@ def compute_transmittance():
         "transmittance": transmittance,
         "absorbance": absorbance,
     }
+
+
+def reset_experiments():
+    """Reset data percobaan ke state awal."""
+    experiment_state["current"] = -1
+    experiment_state["experiments"] = []

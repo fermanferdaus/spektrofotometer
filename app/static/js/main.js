@@ -13,6 +13,7 @@
 
     const btnStart       = document.getElementById("btn-start");
     const btnStop        = document.getElementById("btn-stop");
+    const btnCalibrate   = document.getElementById("btn-calibrate");
     const btnReset       = document.getElementById("btn-reset");
     const expCounter     = document.getElementById("exp-counter");
     const expLabel       = document.getElementById("exp-label");
@@ -22,6 +23,51 @@
     const historySection = document.getElementById("history-section");
     const historyList    = document.getElementById("history-list");
     const historyCount   = document.getElementById("history-count");
+
+    // --- Custom Modal Refs & Helpers ---
+    const customModal     = document.getElementById("custom-modal");
+    const modalTitle      = document.getElementById("modal-title");
+    const modalMessage    = document.getElementById("modal-message");
+    const modalBtnCancel  = document.getElementById("modal-btn-cancel");
+    const modalBtnOk      = document.getElementById("modal-btn-ok");
+    const modalClose      = document.getElementById("modal-close");
+
+    let modalResolve = null;
+
+    function showModal(title, message, isConfirm = false, okText = "OK", cancelText = "Batal") {
+        return new Promise((resolve) => {
+            modalResolve = resolve;
+            modalTitle.textContent = title;
+            modalMessage.textContent = message;
+            modalBtnOk.textContent = okText;
+            modalBtnCancel.textContent = cancelText;
+
+            if (isConfirm) {
+                modalBtnCancel.classList.remove("hidden");
+            } else {
+                modalBtnCancel.classList.add("hidden");
+            }
+
+            customModal.classList.remove("hidden");
+            customModal.offsetHeight; // force reflow
+            customModal.classList.add("modal-backdrop--active");
+        });
+    }
+
+    function hideModal(value) {
+        customModal.classList.remove("modal-backdrop--active");
+        setTimeout(() => {
+            customModal.classList.add("hidden");
+        }, 250);
+        if (modalResolve) {
+            modalResolve(value);
+            modalResolve = null;
+        }
+    }
+
+    modalBtnOk.addEventListener("click", () => hideModal(true));
+    modalBtnCancel.addEventListener("click", () => hideModal(false));
+    modalClose.addEventListener("click", () => hideModal(false));
 
     const POLL_MS       = 400;
     const LUX_CEIL      = 1000;
@@ -375,7 +421,9 @@
         try {
             const res = await fetch("/api/experiment/start", { method: "POST" });
             const d = await res.json();
-            if (!d.success) alert(d.message);
+            if (!d.success) {
+                await showModal("Pemberitahuan", d.message, false);
+            }
             await fetchStatus();
         } finally { btnStart.disabled = false; }
     });
@@ -385,14 +433,50 @@
         try {
             const res = await fetch("/api/experiment/stop", { method: "POST" });
             const d = await res.json();
-            if (!d.success) alert(d.message);
+            if (!d.success) {
+                await showModal("Pemberitahuan", d.message, false);
+            }
             lastRenderedCount = 0;
             await fetchStatus();
         } finally { btnStop.disabled = false; }
     });
 
+    btnCalibrate.addEventListener("click", async () => {
+        const confirmed = await showModal(
+            "Konfirmasi Kalibrasi",
+            "Pastikan lensa/sensor kamera sudah ditutup rapat agar tidak ada cahaya masuk. Apakah Anda yakin ingin melanjutkan kalibrasi gelap?",
+            true,
+            "Ya, Kalibrasi",
+            "Batal"
+        );
+        if (!confirmed) return;
+
+        btnCalibrate.disabled = true;
+        try {
+            const res = await fetch("/api/experiment/calibrate_dark", { method: "POST" });
+            const d = await res.json();
+            if (d.success) {
+                await showModal("Kalibrasi Gelap", d.message, false);
+            } else {
+                await showModal("Kalibrasi Gelap", "Gagal melakukan kalibrasi.", false);
+            }
+            await fetchStatus();
+        } catch (_) {
+            await showModal("Kesalahan Koneksi", "Terjadi kesalahan koneksi saat kalibrasi.", false);
+        } finally {
+            btnCalibrate.disabled = false;
+        }
+    });
+
     btnReset.addEventListener("click", async () => {
-        if (!confirm("Reset semua percobaan? Data dan video akan dihapus.")) return;
+        const confirmed = await showModal(
+            "Konfirmasi Reset",
+            "Reset semua percobaan? Data dan video akan dihapus.",
+            true,
+            "Ya, Reset",
+            "Batal"
+        );
+        if (!confirmed) return;
         await fetch("/api/experiment/reset", { method: "POST" });
         Object.values(chartInstances).forEach(c => c.destroy());
         chartInstances = {};
