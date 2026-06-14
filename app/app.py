@@ -68,16 +68,30 @@ def experiment_status():
             "samples": spectrum,
             "has_video": exp.get("video_path") is not None,
             "duration": round(duration, 1),
+            "updated_at": exp.get("end_time") or 0,
         })
 
-    next_idx = len(state.experiment_state["experiments"])
+    current_idx = state.experiment_state["current"]
+    if current_idx != -1:
+        next_idx = current_idx
+    else:
+        # Cari index pertama yang kosong/belum selesai
+        next_idx = -1
+        for i, exp in enumerate(state.experiment_state["experiments"]):
+            if exp["frame_count"] == 0:
+                next_idx = i
+                break
+        if next_idx == -1:
+            next_idx = len(state.experiment_state["experiments"])
+
     next_label = state.get_experiment_label(next_idx) if next_idx < config.MAX_EXPERIMENTS else None
+    total_done = sum(1 for exp in state.experiment_state["experiments"] if exp["frame_count"] > 0)
 
     return {
         "recording": state.experiment_state["recording"],
         "current": state.experiment_state["current"],
         "max": config.MAX_EXPERIMENTS,
-        "total_done": len(state.experiment_state["experiments"]),
+        "total_done": total_done,
         "next_label": next_label,
         "groups": [g["name"] for g in config.EXPERIMENT_GROUPS],
         "experiments": exps,
@@ -89,20 +103,46 @@ def experiment_start():
     if state.experiment_state["recording"]:
         return {"success": False, "message": "Sudah sedang merekam."}
 
-    if len(state.experiment_state["experiments"]) >= config.MAX_EXPERIMENTS:
+    idx = state.experiment_state["current"]
+    if idx == -1:
+        # Cari index pertama yang kosong/belum selesai
+        for i, exp in enumerate(state.experiment_state["experiments"]):
+            if exp["frame_count"] == 0:
+                idx = i
+                break
+        if idx == -1:
+            idx = len(state.experiment_state["experiments"])
+
+    if idx >= config.MAX_EXPERIMENTS:
         return {"success": False, "message": f"Sudah mencapai batas {config.MAX_EXPERIMENTS} percobaan."}
 
-    idx = len(state.experiment_state["experiments"])
-    label = state.get_experiment_label(idx)
     state.experiment_state["current"] = idx
-    state.experiment_state["experiments"].append({
-        "spectrum_accum": None,
-        "frame_count": 0,
-        "video_path": None,
-        "label": label,
-        "start_time": time.time(),
-        "end_time": None,
-    })
+    label = state.get_experiment_label(idx)
+
+    # Jika index ini baru, append
+    if idx >= len(state.experiment_state["experiments"]):
+        state.experiment_state["experiments"].append({
+            "spectrum_accum": None,
+            "frame_count": 0,
+            "video_path": None,
+            "label": label,
+            "start_time": time.time(),
+            "end_time": None,
+        })
+    else:
+        # Jika mengulang yang sudah ada, bersihkan datanya terlebih dahulu
+        exp = state.experiment_state["experiments"][idx]
+        vp = exp.get("video_path")
+        if vp and os.path.exists(vp):
+            try:
+                os.remove(vp)
+            except OSError:
+                pass
+        exp["spectrum_accum"] = None
+        exp["frame_count"] = 0
+        exp["video_path"] = None
+        exp["start_time"] = time.time()
+        exp["end_time"] = None
 
     video_path = os.path.join(config.VIDEO_DIR, f"percobaan_{idx + 1}_raw.avi")
     camera.start_recording(video_path)
@@ -140,6 +180,8 @@ def experiment_stop():
         except Exception as e:
             print(f"[VIDEO] Gagal konversi ke MP4: {e}")
 
+    state.experiment_state["current"] = -1
+
     return {"success": True, "message": f"{label} selesai.", "experiment_index": idx}
 
 
@@ -170,6 +212,63 @@ def experiment_calibrate_dark():
         "message": f"Kalibrasi gelap berhasil. Offset: {round(state.dark_lux_offset, 2)} Lux.",
         "offset": state.dark_lux_offset
     }
+
+
+@app.post("/api/experiment/redo/{index}")
+def experiment_redo(index: int):
+    if state.experiment_state["recording"]:
+        return {"success": False, "message": "Tidak bisa mengulang saat sedang merekam."}
+    if index < 0 or index >= len(state.experiment_state["experiments"]):
+        return {"success": False, "message": "Index tidak valid."}
+
+    state.experiment_state["current"] = index
+
+    exp = state.experiment_state["experiments"][index]
+    vp = exp.get("video_path")
+    if vp and os.path.exists(vp):
+        try:
+            os.remove(vp)
+        except OSError:
+            pass
+    exp["spectrum_accum"] = None
+    exp["frame_count"] = 0
+    exp["video_path"] = None
+    exp["start_time"] = None
+    exp["end_time"] = None
+
+    return {"success": True, "message": f"Siap mengulangi {state.get_experiment_label(index)}."}
+
+
+@app.post("/api/experiment/delete/{index}")
+def experiment_delete(index: int):
+    if state.experiment_state["recording"]:
+        return {"success": False, "message": "Tidak bisa menghapus saat sedang merekam."}
+    if index < 0 or index >= len(state.experiment_state["experiments"]):
+        return {"success": False, "message": "Index tidak valid."}
+
+    exp = state.experiment_state["experiments"][index]
+    vp = exp.get("video_path")
+    if vp and os.path.exists(vp):
+        try:
+            os.remove(vp)
+        except OSError:
+            pass
+
+    if index == len(state.experiment_state["experiments"]) - 1:
+        state.experiment_state["experiments"].pop()
+        # Hapus juga semua element kosong yang berada di ujung
+        while state.experiment_state["experiments"] and state.experiment_state["experiments"][-1]["frame_count"] == 0:
+            state.experiment_state["experiments"].pop()
+    else:
+        exp["spectrum_accum"] = None
+        exp["frame_count"] = 0
+        exp["video_path"] = None
+        exp["start_time"] = None
+        exp["end_time"] = None
+
+    state.experiment_state["current"] = -1
+
+    return {"success": True, "message": "Percobaan berhasil dihapus."}
 
 
 @app.get("/api/experiment/video/{index}")

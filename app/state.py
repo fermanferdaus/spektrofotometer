@@ -54,6 +54,9 @@ def compute_transmittance():
     """Hitung transmitansi dan absorbansi dari seluruh percobaan (9 percobaan)."""
     if len(experiment_state["experiments"]) < config.MAX_EXPERIMENTS:
         return None
+    for exp in experiment_state["experiments"]:
+        if exp["frame_count"] == 0:
+            return None
 
     # Kumpulkan spektrum per grup
     offset = 0

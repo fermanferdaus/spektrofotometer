@@ -159,20 +159,28 @@
             btnStop.classList.add("hidden");
             recIndicator.classList.add("hidden");
 
-            if (totalDone >= MAX_EXP) {
+            if (totalDone >= MAX_EXP && state.current === -1) {
                 btnStart.classList.add("hidden");
                 expLabel.textContent = "Semua Percobaan Selesai";
                 expHint.textContent = `Semua ${MAX_EXP} percobaan selesai. Tekan "Reset Semua" untuk mengulang.`;
             } else {
                 btnStart.classList.remove("hidden");
                 const nextLabel = state.next_label || "Percobaan Berikutnya";
-                expLabel.textContent = "Kontrol Percobaan";
-                btnStart.innerHTML = `
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                    ${nextLabel}`;
-                expHint.textContent = totalDone === 0
-                    ? "Tekan tombol di atas untuk memulai percobaan pertama."
-                    : `Lanjutkan ke: ${nextLabel}`;
+                if (state.current !== -1) {
+                    expLabel.textContent = "Ulangi Percobaan";
+                    btnStart.innerHTML = `
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        Mulai Ulang`;
+                    expHint.textContent = `Siap mengulangi: ${nextLabel}`;
+                } else {
+                    expLabel.textContent = "Kontrol Percobaan";
+                    btnStart.innerHTML = `
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                        ${nextLabel}`;
+                    expHint.textContent = totalDone === 0
+                        ? "Tekan tombol di atas untuk memulai percobaan pertama."
+                        : `Lanjutkan ke: ${nextLabel}`;
+                }
             }
         }
     }
@@ -232,7 +240,15 @@
                 <div class="history-card-header">
                     <h3>${exp.label}</h3>
                     <div style="display:flex;gap:8px;align-items:center">
-                        <a href="/api/experiment/excel/${i}" class="btn btn--ghost" style="padding:5px 12px;font-size:.72rem;text-decoration:none">
+                        <button class="btn btn--ghost btn-redo-trial" data-index="${exp.index}" style="padding:5px 12px;font-size:.72rem">
+                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                            Ulangi
+                        </button>
+                        <button class="btn btn--ghost btn-delete-trial" data-index="${exp.index}" style="padding:5px 12px;font-size:.72rem;color:var(--c-danger)">
+                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                            Hapus
+                        </button>
+                        <a href="/api/experiment/excel/${exp.index}" class="btn btn--ghost" style="padding:5px 12px;font-size:.72rem;text-decoration:none">
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                             Export Excel
                         </a>
@@ -242,7 +258,7 @@
                 <div class="history-card-body">
                     <div class="history-video">
                         ${exp.has_video
-                            ? `<video controls preload="metadata" src="/api/experiment/video/${i}"></video>`
+                            ? `<video controls preload="metadata" src="/api/experiment/video/${exp.index}?t=${exp.updated_at}"></video>`
                             : `<p class="hint">Video tidak tersedia</p>`
                         }
                     </div>
@@ -408,10 +424,13 @@
             if (!res.ok) return;
             const state = await res.json();
             updateControls(state);
-            renderHistory(state.experiments.filter(e => e.sample_count > 0 && !state.recording || e.index !== state.current));
+            renderHistory(state.experiments.filter(e => e.sample_count > 0));
 
             if (state.total_done >= 9 && !state.recording) {
                 fetchTransmittance();
+            } else {
+                transSection.classList.add("hidden");
+                transRendered = false;
             }
         } catch (_) {}
     }
@@ -487,6 +506,63 @@
         transRendered = false;
         lastRenderedCount = 0;
         await fetchStatus();
+    });
+
+    historyList.addEventListener("click", async (e) => {
+        const redoBtn = e.target.closest(".btn-redo-trial");
+        const deleteBtn = e.target.closest(".btn-delete-trial");
+
+        if (redoBtn) {
+            const idx = parseInt(redoBtn.getAttribute("data-index"));
+            const confirmed = await showModal(
+                "Ulangi Percobaan",
+                `Apakah Anda yakin ingin mengulang kembali Percobaan ${idx + 1}? Video dan data sebelumnya untuk ulangan ini akan dihapus.`,
+                true,
+                "Ya, Ulangi",
+                "Batal"
+            );
+            if (!confirmed) return;
+
+            try {
+                const res = await fetch(`/api/experiment/redo/${idx}`, { method: "POST" });
+                const d = await res.json();
+                if (d.success) {
+                    await showModal("Sukses", d.message, false);
+                } else {
+                    await showModal("Gagal", d.message, false);
+                }
+                lastRenderedCount = 0; // force re-render
+                await fetchStatus();
+            } catch (_) {
+                await showModal("Kesalahan", "Terjadi kesalahan koneksi.", false);
+            }
+        }
+
+        if (deleteBtn) {
+            const idx = parseInt(deleteBtn.getAttribute("data-index"));
+            const confirmed = await showModal(
+                "Hapus Percobaan",
+                `Apakah Anda yakin ingin menghapus data Percobaan ${idx + 1}?`,
+                true,
+                "Ya, Hapus",
+                "Batal"
+            );
+            if (!confirmed) return;
+
+            try {
+                const res = await fetch(`/api/experiment/delete/${idx}`, { method: "POST" });
+                const d = await res.json();
+                if (d.success) {
+                    await showModal("Sukses", d.message, false);
+                } else {
+                    await showModal("Gagal", d.message, false);
+                }
+                lastRenderedCount = 0; // force re-render
+                await fetchStatus();
+            } catch (_) {
+                await showModal("Kesalahan", "Terjadi kesalahan koneksi.", false);
+            }
+        }
     });
 
     fetchStatus();
