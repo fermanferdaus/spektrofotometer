@@ -1,0 +1,225 @@
+import os
+import time
+import subprocess
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.responses import Response
+import uvicorn
+
+import config
+import state
+import camera
+import exporter
+
+app = FastAPI(title="Webcam Spectrophotometer")
+
+app.mount("/static", StaticFiles(directory="static"), name="static")
+templates = Jinja2Templates(directory="templates")
+
+
+@app.on_event("shutdown")
+def shutdown_event():
+    """Menghentikan dan merilis kamera saat aplikasi shutdown."""
+    camera.release_camera()
+
+
+# --- Routes ---
+
+@app.get("/", response_class=HTMLResponse)
+async def index(request: Request):
+    return templates.TemplateResponse("index.html", {"request": request})
+
+
+@app.get("/video_feed")
+def video_feed():
+    return StreamingResponse(
+        camera.generate_frames(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+    )
+
+
+@app.get("/api/data")
+def api_data():
+    return state.sensor_data
+
+
+@app.get("/api/experiment/status")
+def experiment_status():
+    exps = []
+    for i, exp in enumerate(state.experiment_state["experiments"]):
+        group_name, trial_num = state.get_experiment_group_info(i)
+        spectrum = state.build_spectrum(exp)
+
+        duration = 0
+        if exp.get("end_time") and exp.get("start_time"):
+            duration = exp["end_time"] - exp["start_time"]
+
+        exps.append({
+            "index": i,
+            "label": state.get_experiment_label(i),
+            "group": group_name,
+            "trial": trial_num,
+            "sample_count": len(spectrum),
+            "samples": spectrum,
+            "has_video": exp.get("video_path") is not None,
+            "duration": round(duration, 1),
+        })
+
+    next_idx = len(state.experiment_state["experiments"])
+    next_label = state.get_experiment_label(next_idx) if next_idx < config.MAX_EXPERIMENTS else None
+
+    return {
+        "recording": state.experiment_state["recording"],
+        "current": state.experiment_state["current"],
+        "max": config.MAX_EXPERIMENTS,
+        "total_done": len(state.experiment_state["experiments"]),
+        "next_label": next_label,
+        "groups": [g["name"] for g in config.EXPERIMENT_GROUPS],
+        "experiments": exps,
+    }
+
+
+@app.post("/api/experiment/start")
+def experiment_start():
+    if state.experiment_state["recording"]:
+        return {"success": False, "message": "Sudah sedang merekam."}
+
+    if len(state.experiment_state["experiments"]) >= config.MAX_EXPERIMENTS:
+        return {"success": False, "message": f"Sudah mencapai batas {config.MAX_EXPERIMENTS} percobaan."}
+
+    idx = len(state.experiment_state["experiments"])
+    label = state.get_experiment_label(idx)
+    state.experiment_state["current"] = idx
+    state.experiment_state["experiments"].append({
+        "spectrum_accum": None,
+        "frame_count": 0,
+        "video_path": None,
+        "label": label,
+        "start_time": time.time(),
+        "end_time": None,
+    })
+
+    video_path = os.path.join(config.VIDEO_DIR, f"percobaan_{idx + 1}_raw.avi")
+    camera.start_recording(video_path)
+    state.experiment_state["experiments"][idx]["video_path"] = video_path
+
+    return {"success": True, "message": f"{label} dimulai.", "experiment_index": idx}
+
+
+@app.post("/api/experiment/stop")
+def experiment_stop():
+    if not state.experiment_state["recording"]:
+        return {"success": False, "message": "Tidak ada percobaan yang sedang berjalan."}
+
+    camera.stop_recording()
+
+    idx = state.experiment_state["current"]
+    label = state.get_experiment_label(idx)
+    state.experiment_state["experiments"][idx]["end_time"] = time.time()
+
+    # Konversi AVI -> MP4 (H.264) agar bisa diputar di browser
+    raw_path = state.experiment_state["experiments"][idx].get("video_path")
+    if raw_path and os.path.exists(raw_path):
+        mp4_path = raw_path.replace("_raw.avi", ".mp4")
+        try:
+            subprocess.run([
+                config.FFMPEG_PATH, "-y",
+                "-i", raw_path,
+                "-c:v", "libx264",
+                "-preset", "ultrafast",
+                "-pix_fmt", "yuv420p",
+                mp4_path,
+            ], check=True, capture_output=True)
+            state.experiment_state["experiments"][idx]["video_path"] = mp4_path
+            os.remove(raw_path)
+        except Exception as e:
+            print(f"[VIDEO] Gagal konversi ke MP4: {e}")
+
+    return {"success": True, "message": f"{label} selesai.", "experiment_index": idx}
+
+
+@app.post("/api/experiment/reset")
+def experiment_reset():
+    camera.stop_recording()
+
+    for exp in state.experiment_state["experiments"]:
+        vp = exp.get("video_path")
+        if vp:
+            for path in [vp, vp.replace(".mp4", "_raw.avi")]:
+                if os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+
+    state.reset_experiments()
+
+    return {"success": True, "message": "Semua percobaan telah direset."}
+
+
+@app.get("/api/experiment/video/{index}")
+def experiment_video(index: int):
+    if index < 0 or index >= len(state.experiment_state["experiments"]):
+        return {"success": False, "message": "Index tidak valid."}
+    vp = state.experiment_state["experiments"][index].get("video_path")
+    if vp and os.path.exists(vp):
+        return FileResponse(vp, media_type="video/mp4", filename=os.path.basename(vp))
+    return {"success": False, "message": "File video tidak ditemukan."}
+
+
+@app.get("/api/experiment/excel/{index}")
+def experiment_excel(index: int):
+    """Export data spektrum percobaan ke file Excel."""
+    if index < 0 or index >= len(state.experiment_state["experiments"]):
+        return {"success": False, "message": "Index tidak valid."}
+
+    exp = state.experiment_state["experiments"][index]
+    spectrum = state.build_spectrum(exp)
+    if not spectrum:
+        return {"success": False, "message": "Belum ada data spektrum."}
+
+    label = state.get_experiment_label(index)
+    duration = 0
+    if exp.get("end_time") and exp.get("start_time"):
+        duration = exp["end_time"] - exp["start_time"]
+
+    buf = exporter.export_experiment_excel(label, duration, spectrum)
+
+    safe_name = label.replace(" ", "_").replace("\u2014", "-").replace("(", "").replace(")", "")
+    filename = f"{safe_name}.xlsx"
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/experiment/transmittance")
+def experiment_transmittance():
+    result = state.compute_transmittance()
+    if result is None:
+        return {"success": False, "message": "Belum semua 9 percobaan selesai."}
+    return {"success": True, **result}
+
+
+@app.get("/api/experiment/transmittance/excel")
+def experiment_transmittance_excel():
+    """Export hasil transmitansi dan absorbansi ke Excel."""
+    result = state.compute_transmittance()
+    if result is None:
+        return {"success": False, "message": "Belum semua 9 percobaan selesai."}
+
+    buf = exporter.export_transmittance_excel(result)
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="Hasil_Transmitansi_Absorbansi.xlsx"'},
+    )
+
+
+if __name__ == "__main__":
+    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)

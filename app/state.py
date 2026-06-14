@@ -1,0 +1,116 @@
+import time
+import numpy as np
+import config
+
+# --- State Global ---
+sensor_data = {"intensity_lux": 0.0, "wavelength": 0.0}
+
+experiment_state = {
+    "recording": False,
+    "current": -1,
+    "experiments": [],
+}
+
+
+def get_experiment_label(index):
+    """Mendapatkan label nama percobaan berdasarkan index."""
+    offset = 0
+    for group in config.EXPERIMENT_GROUPS:
+        if index < offset + group["trials"]:
+            trial_num = index - offset + 1
+            return f'{group["name"]} \u2014 Ulangan {trial_num}'
+        offset += group["trials"]
+    return f"Percobaan {index + 1}"
+
+
+def get_experiment_group_info(index):
+    """Mendapatkan nama grup eksperimen dan nomor ulangan berdasarkan index."""
+    offset = 0
+    for group in config.EXPERIMENT_GROUPS:
+        if index < offset + group["trials"]:
+            return group["name"], index - offset + 1
+        offset += group["trials"]
+    return "Unknown", 0
+
+
+def build_spectrum(exp):
+    """Konversi akumulasi kolom ROI menjadi list [{wl, lux}] untuk grafik."""
+    if exp["spectrum_accum"] is None or exp["frame_count"] == 0:
+        return []
+
+    avg = exp["spectrum_accum"] / exp["frame_count"]
+    roi_w = len(avg)
+    spectrum = []
+    for col in range(roi_w):
+        wl = config.WL_MIN + (col / max(roi_w - 1, 1)) * (config.WL_MAX - config.WL_MIN)
+        lux_val = (float(avg[col]) / 255.0) * 1000
+        spectrum.append({"wl": round(wl, 1), "lux": round(lux_val, 2)})
+    return spectrum
+
+
+def compute_transmittance():
+    """Hitung transmitansi dan absorbansi dari seluruh percobaan (9 percobaan)."""
+    if len(experiment_state["experiments"]) < config.MAX_EXPERIMENTS:
+        return None
+
+    # Kumpulkan spektrum per grup
+    offset = 0
+    group_spectra = {}
+    for group in config.EXPERIMENT_GROUPS:
+        name = group["name"]
+        spectra = []
+        for i in range(group["trials"]):
+            idx = offset + i
+            spectrum = build_spectrum(experiment_state["experiments"][idx])
+            if spectrum:
+                spectra.append(spectrum)
+        group_spectra[name] = spectra
+        offset += group["trials"]
+
+    # Rata-rata setiap grup
+    def avg_spectra(sp_list):
+        if not sp_list:
+            return []
+        n = len(sp_list)
+        length = min(len(s) for s in sp_list)
+        result = []
+        for j in range(length):
+            avg_lux = sum(s[j]["lux"] for s in sp_list) / n
+            result.append({"wl": sp_list[0][j]["wl"], "lux": round(avg_lux, 4)})
+        return result
+
+    avg_blank = avg_spectra(group_spectra.get("Kuvet Kosong", []))
+    avg_ref = avg_spectra(group_spectra.get("Aquabidest (I\u2080)", []))
+    avg_sample = avg_spectra(group_spectra.get("Larutan Pewarna Makanan (I)", []))
+
+    # Hitung Transmitansi & Absorbansi per panjang gelombang
+    if avg_blank:
+        length = min(len(avg_ref), len(avg_sample), len(avg_blank))
+    else:
+        length = min(len(avg_ref), len(avg_sample))
+
+    transmittance = []
+    absorbance = []
+
+    for j in range(length):
+        wl = avg_ref[j]["wl"]
+        i0 = avg_ref[j]["lux"]
+        i_s = avg_sample[j]["lux"]
+
+        if i0 > 0.001:
+            t = (i_s / i0) * 100
+            a = -float(np.log10(max(i_s / i0, 1e-10)))
+        else:
+            t = 0.0
+            a = 0.0
+
+        transmittance.append({"wl": wl, "T": round(t, 2)})
+        absorbance.append({"wl": wl, "A": round(a, 4)})
+
+    return {
+        "avg_blank": avg_blank,
+        "avg_reference": avg_ref,
+        "avg_sample": avg_sample,
+        "transmittance": transmittance,
+        "absorbance": absorbance,
+    }
