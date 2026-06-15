@@ -28,6 +28,45 @@ def shutdown_event():
     camera.release_camera()
 
 
+# --- Camera Management Routes ---
+
+@app.get("/api/camera/list")
+def camera_list(refresh: bool = False):
+    """Mendeteksi dan menampilkan semua kamera yang tersedia."""
+    cameras = camera.scan_cameras(force=refresh)
+    status = camera.get_camera_status()
+    return {
+        "success": True,
+        "cameras": cameras,
+        "active_index": status["active_index"],
+        "is_connected": status["is_connected"],
+        "error": status["error"],
+    }
+
+
+@app.post("/api/camera/switch/{index}")
+def camera_switch(index: int):
+    """Berpindah ke kamera dengan index tertentu."""
+    ok, message = camera.switch_camera(index)
+    status = camera.get_camera_status()
+    return {
+        "success": ok,
+        "message": message,
+        "active_index": status["active_index"],
+        "is_connected": status["is_connected"],
+    }
+
+
+@app.get("/api/camera/status")
+def camera_status():
+    """Mengembalikan status kamera aktif saat ini."""
+    status = camera.get_camera_status()
+    return {
+        "success": True,
+        **status,
+    }
+
+
 # --- Routes ---
 
 @app.get("/", response_class=HTMLResponse)
@@ -295,7 +334,17 @@ def experiment_transmittance():
     result = state.compute_transmittance()
     if result is None:
         return {"success": False, "message": "Belum semua 9 percobaan selesai."}
-    return {"success": True, **result}
+        
+    # Samakan data dengan export Excel agar grafiknya sama-sama mulus (condensed)
+    # Kita gunakan 15 titik agar tetap smooth tapi tidak terlalu kaku
+    condensed_result = {
+        "avg_blank": state.condense_spectrum(result["avg_blank"], n=15),
+        "avg_reference": state.condense_spectrum(result["avg_reference"], n=15),
+        "avg_sample": state.condense_spectrum(result["avg_sample"], n=15),
+        "transmittance": state.condense_spectrum(result["transmittance"], n=15),
+    }
+    
+    return {"success": True, **condensed_result}
 
 
 @app.get("/api/experiment/transmittance/excel")
@@ -305,12 +354,12 @@ def experiment_transmittance_excel():
     if result is None:
         return {"success": False, "message": "Belum semua 9 percobaan selesai."}
 
-    # Kondensasi semua data ke 10 titik representatif
+    # Kondensasi semua data ke 15 titik agar sama persis dengan UI
     condensed_result = {
-        "avg_blank": state.condense_spectrum(result["avg_blank"], n=10),
-        "avg_reference": state.condense_spectrum(result["avg_reference"], n=10),
-        "avg_sample": state.condense_spectrum(result["avg_sample"], n=10),
-        "transmittance": state.condense_spectrum(result["transmittance"], n=10),
+        "avg_blank": state.condense_spectrum(result["avg_blank"], n=15),
+        "avg_reference": state.condense_spectrum(result["avg_reference"], n=15),
+        "avg_sample": state.condense_spectrum(result["avg_sample"], n=15),
+        "transmittance": state.condense_spectrum(result["transmittance"], n=15),
     }
 
     buf = exporter.export_transmittance_excel(condensed_result)

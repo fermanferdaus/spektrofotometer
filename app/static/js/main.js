@@ -11,6 +11,15 @@
   const swatchHex = document.getElementById("swatch-hex");
   const swatchLabel = document.getElementById("swatch-label");
 
+  // --- Camera Selector DOM Refs ---
+  const cameraSelector = document.getElementById("camera-selector");
+  const btnCameraToggle = document.getElementById("btn-camera-toggle");
+  const cameraDropdown = document.getElementById("camera-dropdown");
+  const cameraListEl = document.getElementById("camera-list");
+  const btnCameraRefresh = document.getElementById("btn-camera-refresh");
+  const cameraActiveLabel = document.getElementById("camera-active-label");
+  const connectionBadge = document.getElementById("connection-badge");
+
   const btnCapture = document.getElementById("btn-capture");
   const btnCalibrate = document.getElementById("btn-calibrate");
   const btnReset = document.getElementById("btn-reset");
@@ -81,6 +90,141 @@
 
   let chartInstances = {};
   let lastRenderedCount = 0;
+
+  // --- Camera Management ---
+
+  let cameraDropdownOpen = false;
+
+  btnCameraToggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cameraDropdownOpen = !cameraDropdownOpen;
+    if (cameraDropdownOpen) {
+      cameraDropdown.classList.remove("hidden");
+      cameraSelector.classList.add("open");
+      loadCameraList();
+    } else {
+      cameraDropdown.classList.add("hidden");
+      cameraSelector.classList.remove("open");
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (cameraDropdownOpen && !cameraSelector.contains(e.target)) {
+      cameraDropdownOpen = false;
+      cameraDropdown.classList.add("hidden");
+      cameraSelector.classList.remove("open");
+    }
+  });
+
+  btnCameraRefresh.addEventListener("click", (e) => {
+    e.stopPropagation();
+    loadCameraList(true);
+  });
+
+  async function loadCameraList(forceRefresh = false) {
+    if (forceRefresh) {
+      cameraListEl.innerHTML =
+        '<div class="camera-list-loading">Mendeteksi kamera…</div>';
+      btnCameraRefresh.classList.add("spinning");
+    }
+
+    try {
+      const url = forceRefresh
+        ? "/api/camera/list?refresh=true"
+        : "/api/camera/list";
+      const res = await fetch(url);
+      const data = await res.json();
+
+      btnCameraRefresh.classList.remove("spinning");
+
+      if (!data.cameras || data.cameras.length === 0) {
+        cameraListEl.innerHTML =
+          '<div class="camera-list-empty">Tidak ada kamera terdeteksi</div>';
+        updateCameraBadge(false, null);
+        return;
+      }
+
+      cameraListEl.innerHTML = "";
+      data.cameras.forEach((cam) => {
+        const isActive = cam.index === data.active_index;
+        const item = document.createElement("div");
+        item.className = `camera-item${isActive ? " active" : ""}`;
+        item.innerHTML = `
+          <div class="camera-item-dot"></div>
+          <div class="camera-item-info">
+            <span class="camera-item-name">${cam.name}</span>
+            <span class="camera-item-res">${cam.resolution}</span>
+          </div>
+          ${isActive ? '<span class="camera-item-badge">AKTIF</span>' : ""}
+        `;
+        item.addEventListener("click", () => switchCamera(cam.index));
+        cameraListEl.appendChild(item);
+      });
+
+      updateCameraBadge(data.is_connected, data.active_index);
+    } catch (_) {
+      btnCameraRefresh.classList.remove("spinning");
+      cameraListEl.innerHTML =
+        '<div class="camera-list-empty">Gagal memuat daftar kamera</div>';
+    }
+  }
+  let isSwitching = false;
+
+  async function switchCamera(index) {
+    isSwitching = true;
+    cameraListEl.innerHTML =
+      '<div class="camera-list-loading">Berpindah kamera…</div>';
+
+    try {
+      const res = await fetch(`/api/camera/switch/${index}`, {
+        method: "POST",
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        updateCameraBadge(data.is_connected, data.active_index);
+      } else {
+        await showModal("Gagal Ganti Kamera", data.message, false);
+      }
+
+      await loadCameraList();
+    } catch (_) {
+      await showModal("Kesalahan", "Gagal berpindah kamera.", false);
+      await loadCameraList();
+    } finally {
+      isSwitching = false;
+    }
+  }
+
+  function updateCameraBadge(isConnected, activeIndex) {
+    if (isConnected && activeIndex !== null && activeIndex >= 0) {
+      cameraActiveLabel.textContent = `Kamera ${activeIndex}`;
+      connectionBadge.className = "badge badge--ok";
+      connectionBadge.innerHTML =
+        '<span class="badge-dot"></span><span>Live</span>';
+    } else {
+      cameraActiveLabel.textContent = "Tidak terhubung";
+      connectionBadge.className = "badge badge--error";
+      connectionBadge.innerHTML =
+        '<span class="badge-dot"></span><span>Disconnected</span>';
+    }
+  }
+
+  // Cek status kamera secara berkala (skip saat sedang switch)
+  async function checkCameraHealth() {
+    if (isSwitching) return;
+    try {
+      const res = await fetch("/api/camera/status");
+      const data = await res.json();
+      updateCameraBadge(data.is_connected, data.active_index);
+    } catch (_) {}
+  }
+
+  setInterval(checkCameraHealth, 5000);
+
+  // Auto-scan kamera saat halaman dimuat
+  checkCameraHealth();
+  loadCameraList();
 
   // --- Utilities ---
 
@@ -323,8 +467,56 @@
           {
             label: "Intensitas (Lux)",
             data: filtered.map((s) => s.lux),
-            borderColor: "#6e9eff",
-            backgroundColor: "rgba(110,158,255,.06)",
+            borderColor: function(context) {
+              const chart = context.chart;
+              const {ctx, chartArea} = chart;
+              if (!chartArea) return "#6e9eff";
+              
+              const width = chartArea.right - chartArea.left;
+              if (width <= 0) return "#6e9eff";
+              
+              if (chart._borderGradient && chart._borderWidth === width) {
+                return chart._borderGradient;
+              }
+              const minWl = filtered[0].wl;
+              const maxWl = filtered[filtered.length - 1].wl;
+              
+              const gradient = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+              const steps = 20;
+              for (let i = 0; i <= steps; i++) {
+                 const wl = minWl + (maxWl - minWl) * (i / steps);
+                 const rgb = nmToRgb(wl);
+                 gradient.addColorStop(i / steps, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 1)`);
+              }
+              chart._borderGradient = gradient;
+              chart._borderWidth = width;
+              return gradient;
+            },
+            backgroundColor: function(context) {
+              const chart = context.chart;
+              const {ctx, chartArea} = chart;
+              if (!chartArea) return "rgba(110,158,255,.06)";
+              
+              const width = chartArea.right - chartArea.left;
+              if (width <= 0) return "rgba(110,158,255,.06)";
+              
+              if (chart._fillGradient && chart._fillWidth === width) {
+                return chart._fillGradient;
+              }
+              const minWl = filtered[0].wl;
+              const maxWl = filtered[filtered.length - 1].wl;
+              
+              const gradient = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+              const steps = 20;
+              for (let i = 0; i <= steps; i++) {
+                 const wl = minWl + (maxWl - minWl) * (i / steps);
+                 const rgb = nmToRgb(wl);
+                 gradient.addColorStop(i / steps, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.2)`);
+              }
+              chart._fillGradient = gradient;
+              chart._fillWidth = width;
+              return gradient;
+            },
             borderWidth: 1.5,
             pointRadius: 0,
             tension: 0.3,
@@ -403,8 +595,56 @@
           {
             label: "Transmitansi (%T)",
             data: fTrans.map((p) => p.T),
-            borderColor: "#34c759",
-            backgroundColor: "rgba(52,199,89,.06)",
+            borderColor: function(context) {
+              const chart = context.chart;
+              const {ctx, chartArea} = chart;
+              if (!chartArea) return "#34c759";
+              
+              const width = chartArea.right - chartArea.left;
+              if (width <= 0) return "#34c759";
+              
+              if (chart._borderGradient && chart._borderWidth === width) {
+                return chart._borderGradient;
+              }
+              const minWl = fTrans[0].wl;
+              const maxWl = fTrans[fTrans.length - 1].wl;
+              
+              const gradient = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+              const steps = 20;
+              for (let i = 0; i <= steps; i++) {
+                 const wl = minWl + (maxWl - minWl) * (i / steps);
+                 const rgb = nmToRgb(wl);
+                 gradient.addColorStop(i / steps, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 1)`);
+              }
+              chart._borderGradient = gradient;
+              chart._borderWidth = width;
+              return gradient;
+            },
+            backgroundColor: function(context) {
+              const chart = context.chart;
+              const {ctx, chartArea} = chart;
+              if (!chartArea) return "rgba(52,199,89,.06)";
+              
+              const width = chartArea.right - chartArea.left;
+              if (width <= 0) return "rgba(52,199,89,.06)";
+              
+              if (chart._fillGradient && chart._fillWidth === width) {
+                return chart._fillGradient;
+              }
+              const minWl = fTrans[0].wl;
+              const maxWl = fTrans[fTrans.length - 1].wl;
+              
+              const gradient = ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0);
+              const steps = 20;
+              for (let i = 0; i <= steps; i++) {
+                 const wl = minWl + (maxWl - minWl) * (i / steps);
+                 const rgb = nmToRgb(wl);
+                 gradient.addColorStop(i / steps, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.2)`);
+              }
+              chart._fillGradient = gradient;
+              chart._fillWidth = width;
+              return gradient;
+            },
             borderWidth: 2,
             pointRadius: 0,
             tension: 0.3,

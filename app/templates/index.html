@@ -12,7 +12,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/static/css/style.css?v=2" />
+    <link rel="stylesheet" href="/static/css/style.css?v=3" />
   </head>
   <body>
     <div id="app">
@@ -41,6 +41,34 @@
           <span class="nav-title">Spektrofotometer</span>
         </div>
         <div class="nav-right">
+          <!-- Camera Selector -->
+          <div id="camera-selector" class="camera-selector">
+            <button id="btn-camera-toggle" class="btn-camera-toggle" title="Pilih Kamera">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+              <span id="camera-active-label">Kamera —</span>
+              <svg class="chevron-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <div id="camera-dropdown" class="camera-dropdown hidden">
+              <div class="camera-dropdown-header">
+                <span>Kamera Tersedia</span>
+                <button id="btn-camera-refresh" class="btn-camera-refresh" title="Refresh">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <polyline points="23 4 23 10 17 10"/>
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                  </svg>
+                </button>
+              </div>
+              <div id="camera-list" class="camera-list">
+                <div class="camera-list-loading">Mendeteksi kamera…</div>
+              </div>
+            </div>
+          </div>
+
           <div id="connection-badge" class="badge badge--ok">
             <span class="badge-dot"></span>
             <span>Live</span>
@@ -375,6 +403,6 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
-    <script src="/static/js/main.js?v=2"></script>
+    <script src="/static/js/main.js?v=3"></script>
   </body>
 </html>

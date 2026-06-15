@@ -105,19 +105,34 @@ def compute_transmittance():
     else:
         length = min(len(avg_ref), len(avg_sample))
 
-    transmittance = []
+    raw_t = []
+    # Cari nilai intensitas maksimum referensi untuk threshold noise
+    max_i0 = max((ref["lux"] for ref in avg_ref), default=1.0)
+    threshold = max_i0 * 0.02  # Abaikan ujung spektrum yang intensitasnya < 2% dari puncak
 
     for j in range(length):
         wl = avg_ref[j]["wl"]
         i0 = avg_ref[j]["lux"]
         i_s = avg_sample[j]["lux"]
 
-        if i0 > 0.001:
+        if i0 > threshold:
             t = (i_s / i0) * 100
+            t = max(0.0, min(100.0, t)) # Batasi nilai T antara 0 - 100%
         else:
             t = 0.0
 
-        transmittance.append({"wl": wl, "T": round(t, 2)})
+        raw_t.append({"wl": wl, "T": t})
+
+    # Smoothing (Moving Average) agar grafik tidak bergerigi (noise)
+    window_size = 15
+    half_window = window_size // 2
+    transmittance = []
+    
+    for i in range(len(raw_t)):
+        start = max(0, i - half_window)
+        end = min(len(raw_t), i + half_window + 1)
+        avg_t = sum(item["T"] for item in raw_t[start:end]) / (end - start)
+        transmittance.append({"wl": raw_t[i]["wl"], "T": round(avg_t, 2)})
 
     return {
         "avg_blank": avg_blank,
